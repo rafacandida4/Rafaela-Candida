@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>My Personal Agenda</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    margin: 0; padding: 0;
+    background: #f5f5f5;
+    color: #333;
+  }
+  header {
+    background: #0077cc;
+    color: white;
+    padding: 1rem;
+    text-align: center;
+  }
+  #view-toggle {
+    margin: 1rem;
+    text-align: center;
+  }
+  button {
+    margin: 0 0.5rem;
+    padding: 0.5rem 1rem;
+    background: #0077cc;
+    border: none;
+    color: white;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #005fa3;
+  }
+  #agenda {
+    max-width: 900px;
+    margin: 0 auto 3rem;
+    padding: 0 1rem;
+  }
+  .calendar {
+    display: grid;
+    gap: 1px;
+    background: #ddd;
+  }
+  .day {
+    background: white;
+    min-height: 100px;
+    padding: 5px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+  }
+  .day-header {
+    font-weight: bold;
+    margin-bottom: 5px;
+    font-size: 0.9rem;
+    border-bottom: 1px solid #ccc;
+    padding-bottom: 2px;
+  }
+  .task {
+    background: #e0f0ff;
+    margin: 2px 0;
+    padding: 3px 6px;
+    border-radius: 3px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  .task.done {
+    text-decoration: line-through;
+    color: #999;
+  }
+  .task:hover {
+    background: #cce6ff;
+  }
+  #task-form {
+    max-width: 600px;
+    margin: 0 auto 2rem;
+    background: white;
+    padding: 1rem;
+    border-radius: 6px;
+    box-shadow: 0 0 10px #ccc;
+  }
+  #task-form label {
+    display: block;
+    margin: 0.5rem 0 0.2rem;
+  }
+  #task-form input, #task-form textarea, #task-form select {
+    width: 100%;
+    padding: 6px;
+    font-size: 1rem;
+    box-sizing: border-box;
+  }
+  #task-form textarea {
+    resize: vertical;
+  }
+  #task-form button {
+    margin-top: 1rem;
+    width: 100%;
+  }
+  @media (min-width: 600px) {
+    .calendar.month {
+      grid-template-columns: repeat(7, 1fr);
+    }
+    .calendar.week {
+      grid-template-columns: repeat(7, 1fr);
+    }
+  }
+  @media (max-width: 599px) {
+    .calendar.month {
+      grid-template-columns: repeat(1, 1fr);
+    }
+    .calendar.week {
+      grid-template-columns: repeat(1, 1fr);
+    }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>My Personal Agenda</h1>
+</header>
+
+<div id="view-toggle">
+  <button id="btn-week">Weekly View</button>
+  <button id="btn-month">Monthly View</button>
+</div>
+
+<section id="agenda">
+  <!-- Calendar will be rendered here -->
+</section>
+
+<section id="task-form-section" style="display:none;">
+  <form id="task-form">
+    <h2 id="form-title">Add Task</h2>
+    <label for="task-date">Date</label>
+    <input type="date" id="task-date" required />
+    <label for="task-time">Time (optional)</label>
+    <input type="time" id="task-time" />
+    <label for="task-desc">Task Description</label>
+    <textarea id="task-desc" rows="2" required></textarea>
+    <label for="task-done">
+      <input type="checkbox" id="task-done" />
+      Mark as done
+    </label>
+    <button type="submit">Save Task</button>
+    <button type="button" id="btn-cancel">Cancel</button>
+  </form>
+</section>
+
+<script>
+  // Utility to format dates as YYYY-MM-DD
+  function formatDate(date) {
+    return date.toISOString().split('T')[0];
+  }
+
+  // Load tasks from localStorage
+  function loadTasks() {
+    const json = localStorage.getItem('myAgendaTasks');
+    return json ? JSON.parse(json) : [];
+  }
+  // Save tasks to localStorage
+  function saveTasks(tasks) {
+    localStorage.setItem('myAgendaTasks', JSON.stringify(tasks));
+  }
+
+  // Global state
+  let tasks = loadTasks();
+  let currentView = 'week'; // or 'month'
+  let selectedDate = new Date(); // current date as reference for views
+  let editingTaskId = null;
+
+  // Elements
+  const agendaEl = document.getElementById('agenda');
+  const btnWeek = document.getElementById('btn-week');
+  const btnMonth = document.getElementById('btn-month');
+  const taskFormSection = document.getElementById('task-form-section');
+  const taskForm = document.getElementById('task-form');
+  const formTitle = document.getElementById('form-title');
+  const inputDate = document.getElementById('task-date');
+  const inputTime = document.getElementById('task-time');
+  const inputDesc = document.getElementById('task-desc');
+  const inputDone = document.getElementById('task-done');
+  const btnCancel = document.getElementById('btn-cancel');
+
+  // Weekday names
+  const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  // Render functions
+  function render() {
+    agendaEl.innerHTML = '';
+    if (currentView === 'week') {
+      renderWeekView();
+    } else {
+      renderMonthView();
+    }
+  }
+
+  function renderWeekView() {
+    const start = new Date(selectedDate);
+    const day = start.getDay();
+    start.setDate(start.getDate() - day); // set to Sunday of this week
+
+    agendaEl.className = 'calendar week';
+    agendaEl.style.gridTemplateColumns = 'repeat(7, 1fr)';
+
+    for(let i=0; i<7; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      const dateStr = formatDate(d);
+      const dayTasks = tasks.filter(t => t.date === dateStr);
+
+      const dayEl = document.createElement('div');
+      dayEl.className = 'day';
+
+      const headerEl = document.createElement('div');
+      headerEl.className = 'day-header';
+      headerEl.textContent = `${daysOfWeek[d.getDay()]} ${d.getDate()}/${d.getMonth()+1}`;
+      dayEl.appendChild(headerEl);
+
+      dayTasks.forEach(task => {
+        const taskEl = createTaskElement(task);
+        dayEl.appendChild(taskEl);
+      });
+
+      // Add button to add task on this day
+      const addBtn = document.createElement('button');
+      addBtn.textContent = '+ Add Task';
+      addBtn.style.marginTop = 'auto';
+      addBtn.style.fontSize = '0.85rem';
+      addBtn.onclick = () => openTaskForm(dateStr);
+      dayEl.appendChild(addBtn);
+
+      agendaEl.appendChild(dayEl);
+    }
+  }
+
+  function renderMonthView() {
+    const year = selectedDate.getFullYear();
+    const month = selectedDate.getMonth();
+
+    // first day of month
+    const firstDay = new Date(year, month, 1);
+    const lastDay = new Date(year, month + 1, 0);
+    const daysInMonth = lastDay.getDate();
+
+    // start on Sunday before first day
+    let start = new Date(firstDay);
+    start.setDate(firstDay.getDate() - firstDay.getDay());
+
+    agendaEl.className = 'calendar month';
+    agendaEl.style.gridTemplateColumns = 'repeat(7, 1fr)';
+
+    // Show 6 weeks (42 days)
+    for(let i=0; i<42; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      const dateStr = formatDate(d);
+      const dayTasks = tasks.filter(t => t.date === dateStr);
+
+      const dayEl = document.createElement('div');
+      dayEl.className = 'day';
+
+      // Grey out days not in current month
+      if(d.getMonth() !== month) {
+        dayEl.style.backgroundColor = '#eee';
+        dayEl.style.color = '#999';
+      }
+
+      const headerEl = document.createElement('div');
+      headerEl.className = 'day-header';
+      headerEl.textContent = d.getDate();
+      dayEl.appendChild(headerEl);
+
+      dayTasks.forEach(task => {
+        const taskEl = createTaskElement(task);
+        dayEl.appendChild(taskEl);
+      });
+
+      // Add button to add task on this day
+      const addBtn = document.createElement('button');
+      addBtn.textContent = '+';
+      addBtn.title = 'Add Task';
+      addBtn.style.marginTop = 'auto';
+      addBtn.style.fontSize = '0.8rem';
+      addBtn.onclick = () => openTaskForm(dateStr);
+      dayEl.appendChild(addBtn);
+
+      agendaEl.appendChild(dayEl);
+    }
+  }
+
+  // Create task DOM element with edit/delete on click
+  function createTaskElement(task) {
+    const taskEl = document.createElement('div');
+    taskEl.className = 'task' + (task.done ? ' done' : '');
+    taskEl.textContent = (task.time ? task.time + ' - ' : '') + task.desc;
+    taskEl.title = 'Tap to edit';
+    taskEl.onclick = () => openTaskForm(task.date, task.id);
+    return taskEl;
+  }
+
+  // Open form to add or edit task
+  function openTaskForm(dateStr, taskId=null) {
+    editingTaskId = taskId;
+    formTitle.textContent = taskId ? 'Edit Task' : 'Add Task';
+    taskFormSection.style.display = 'block';
+
+    if(taskId) {
+      const task = tasks.find(t => t.id === taskId);
+      if(task) {
+        inputDate.value = task.date;
+        inputTime.value = task.time || '';
+        inputDesc.value = task.desc;
+        inputDone.checked = task.done;
+      }
+    } else {
+      inputDate.value = dateStr;
+      inputTime.value = '';
+      inputDesc.value = '';
+      inputDone.checked = false;
+    }
+    inputDesc.focus();
+  }
+
+  // Close form
+  function closeTaskForm() {
+    editingTaskId = null;
+    taskFormSection.style.display = 'none';
+    taskForm.reset();
+  }
+
+  // Handle form submission
+  taskForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const date = inputDate.value;
+    const time = inputTime.value.trim();
+    const desc = inputDesc.value.trim();
+    const done = inputDone.checked;
+
+    if(!date || !desc) {
+      alert('Please fill in date and description.');
+      return;
+    }
+
+    if(editingTaskId) {
+      // Edit existing
+      const index = tasks.findIndex(t => t.id === editingTaskId);
+      if(index !== -1) {
+        tasks[index] = {...tasks[index], date, time, desc, done};
+      }
+    } else {
+      // Add new
+      const id = Date.now().toString();
+      tasks.push({id, date, time, desc, done});
+    }
+    saveTasks(tasks);
+    closeTaskForm();
+    render();
+  });
+
+  btnCancel.onclick = () => closeTaskForm();
+
+  // Buttons to toggle views
+  btnWeek.onclick = () => {
+    currentView = 'week';
+    render();
+  };
+  btnMonth.onclick = () => {
+    currentView = 'month';
+    render();
+  };
+
+  // Initial render
+  render();
+</script>
+
+</body>
+</html>
